@@ -1,6 +1,6 @@
 # Backup MLflow SQLite DB
-# يُنسخ mlflow.db إلى مجلد reports/ مع طابع زمني.
-# يمكن جدولة هذا الملف عبر Windows Task Scheduler أو cron.
+# Backs up mlflow.db to reports/ with timestamp.
+# Retains only the 7 most recent backups.
 
 [CmdletBinding()]
 param()
@@ -10,7 +10,7 @@ $src      = Join-Path $repoRoot "mlflow.db"
 $destDir  = Join-Path $repoRoot "reports"
 
 if (-not (Test-Path $src)) {
-    Write-Warning "mlflow.db not found at $src – nothing to back up."
+    Write-Warning "mlflow.db not found at $src - nothing to back up."
     exit 0
 }
 
@@ -18,8 +18,9 @@ New-Item -ItemType Directory -Force -Path $destDir | Out-Null
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $dest = Join-Path $destDir "mlflow-backup-$timestamp.db"
 Copy-Item -Path $src -Destination $dest -Force
-$size = (Get-Item $dest).Length / 1KB
-Write-Host "✅  MLflow backup created: $dest ($([math]::Round($size,1)) KB)"
+$fileObj = Get-Item $dest
+$sizeKb = [math]::Round($fileObj.Length / 1024, 1)
+Write-Host "MLflow backup created: $dest ($sizeKb KB)"
 
 # Keep only the 7 most recent backups
 Get-ChildItem -Path $destDir -Filter "mlflow-backup-*.db" |

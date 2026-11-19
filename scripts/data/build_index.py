@@ -58,6 +58,19 @@ def main(argv: list[str] | None = None) -> None:
     first_run = store.count() == 0
     if not first_run:
         print("Index already built, skipping upsert.")
+        from rag.indexing.manifest import INDEX_MANIFEST, write_index_manifest
+        if not INDEX_MANIFEST.exists():
+            dim = getattr(embedder, "dimension", 384)
+            if callable(dim):
+                dim = dim()
+            write_index_manifest(
+                args.input,
+                embedder=type(embedder).__name__,
+                model=getattr(embedder, "model_name", ""),
+                dimension=dim,
+                num_chunks=store.count(),
+                index_name=store.index_name,
+            )
         return
     for i in range(0, len(chunks), BATCH_SIZE):
         batch = chunks[i : i + BATCH_SIZE]

@@ -1,0 +1,105 @@
+schema: '2.0'
+stages:
+  parse:
+    cmd: python scripts/data/parse_pdf.py --input data/raw/civil_code.pdf 
+      --output data/interim/articles_raw.json
+    deps:
+    - path: data/raw/civil_code.pdf
+      hash: md5
+      md5: 5086ef5f16f15d856278db943e58e948
+      size: 2599703
+    - path: scripts/data/parse_pdf.py
+      hash: md5
+      md5: 617daae5b8e716b5654ace5beb2ec58b
+      size: 1280
+    - path: src/rag/ingestion/parser.py
+      hash: md5
+      md5: 666b46971a329b80b97d22ecf713a4a3
+      size: 18983
+    outs:
+    - path: data/interim/articles_raw.json
+      hash: md5
+      md5: 08b8acdcd9b7f45db9e1859084ac8e0b
+      size: 1270418
+  validate_normalize:
+    cmd: python scripts/data/validate_and_normalize.py --input 
+      data/interim/articles_raw.json --output data/interim/articles_clean.json
+    deps:
+    - path: data/interim/articles_raw.json
+      hash: md5
+      md5: 08b8acdcd9b7f45db9e1859084ac8e0b
+      size: 1270418
+    - path: scripts/data/validate_and_normalize.py
+      hash: md5
+      md5: b9d3facf0b14ee9aae3843b7fde6d371
+      size: 2155
+    - path: src/rag/ingestion/normalizer.py
+      hash: md5
+      md5: 70bc457484df784ab71b0e2e5c8e2c2c
+      size: 1818
+    - path: src/rag/ingestion/pdf_repair.py
+      hash: md5
+      md5: f0e43c2877821c1fcc9fdd391f800bf2
+      size: 8045
+    - path: src/rag/ingestion/validator.py
+      hash: md5
+      md5: 06eb58ba986af25cb3b0e23bc508726e
+      size: 1844
+    outs:
+    - path: data/interim/articles_clean.json
+      hash: md5
+      md5: 2858ca7e515cf9af7dd7059f89620802
+      size: 1267271
+    - path: data/interim/validation_report.json
+      hash: md5
+      md5: db8a2749c5872a7a08413e7033a8b720
+      size: 153
+  chunk:
+    cmd: python scripts/data/chunk_articles.py --input 
+      data/interim/articles_clean.json --output data/processed/chunks.json
+    deps:
+    - path: data/interim/articles_clean.json
+      hash: md5
+      md5: 2858ca7e515cf9af7dd7059f89620802
+      size: 1267271
+    - path: scripts/data/chunk_articles.py
+      hash: md5
+      md5: cf2509513841de989a4f800c834b0f71
+      size: 997
+    - path: src/rag/chunking/chunker.py
+      hash: md5
+      md5: e3a59882c260f3f8b644da83d448e45f
+      size: 2678
+    params:
+      params.yaml:
+        chunking.max_chars: 1200
+        chunking.overlap_chars: 150
+    outs:
+    - path: data/processed/chunks.json
+      hash: md5
+      md5: b3f5a612bfa6a194a59cde0dd9ce1bf4
+      size: 1057676
+  embed_index:
+    cmd: python scripts/data/build_index.py --input data/processed/chunks.json
+    deps:
+    - path: data/processed/chunks.json
+      hash: md5
+      md5: b3f5a612bfa6a194a59cde0dd9ce1bf4
+      size: 1057676
+    - path: scripts/data/build_index.py
+      hash: md5
+      md5: 0def36652b3d8159367f4c06aaae2ea0
+      size: 3855
+    - path: src/rag/embedding/embedder.py
+      hash: md5
+      md5: 1c71228a772c272b93b0a393f8c4a371
+      size: 2583
+    - path: src/rag/indexing/vector_store.py
+      hash: md5
+      md5: 1a24b3ccb75c6011ad99407f137f605f
+      size: 4494
+    outs:
+    - path: data/processed/index_manifest.json
+      hash: md5
+      md5: 3ac4e134f92abed924a1a51aa48b0564
+      size: 255

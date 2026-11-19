@@ -46,3 +46,4 @@ models/
 /mlflow.db
 /monitoring/local/.grafana-provisioning/
 /data/grafana/
+/reports/*.db

@@ -26,6 +26,6 @@ if __name__ == "__main__":
     )
     chunks = chunker.chunk(articles)
 
-    with open(args.output, "w", encoding="utf-8") as f:
+    with open(args.output, "w", encoding="utf-8", newline="\n") as f:
         json.dump([c.model_dump() for c in chunks], f, ensure_ascii=False, indent=2)
     print(f"Produced {len(chunks)} chunks -> {args.output}")
