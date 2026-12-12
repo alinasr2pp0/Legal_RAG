@@ -88,9 +88,14 @@ explicit_package_bases = true
 testpaths = ["tests", "src/tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+markers = [
+    "integration: needs a full local RAG stack (exclusive Qdrant index + Ollama); excluded by default",
+]
 # "importlib" avoids module-name collisions between tests/ and src/tests/
 # (both have an __init__.py, but src/tests does not, so "prepend" breaks).
-addopts = "--import-mode=importlib"
+# Regression tests hit the real embedded Qdrant store, which only allows one
+# process at a time, so they are opted into explicitly with `-m integration`.
+addopts = "--import-mode=importlib -m 'not integration'"
 
 [tool.coverage.run]
 source = ["src"]

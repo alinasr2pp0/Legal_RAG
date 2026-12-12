@@ -48,6 +48,8 @@ def get_article_numbers(debug_info):
 )
 def test_multiple_cases(question: str, expected_articles: list[int]):
     response = client.post("/ask", json={"question": question, "debug": True})
+    if response.status_code == 503:
+        pytest.skip(f"RAG pipeline unavailable: {response.text}")
     assert response.status_code == 200, f"API returned {response.status_code}: {response.text}"
     data = response.json()
     debug = data.get("debug_info", [])

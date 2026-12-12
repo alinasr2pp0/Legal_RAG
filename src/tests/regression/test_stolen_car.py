@@ -26,6 +26,8 @@ client = TestClient(app)
 )
 def test_stolen_car_regression(question: str, expected_article: int):
     resp = client.post("/ask", json={"question": question, "debug": True})
+    if resp.status_code == 503:
+        pytest.skip(f"RAG pipeline unavailable: {resp.text}")
     assert resp.status_code == 200, f"API returned {resp.status_code}: {resp.text}"
     data = resp.json()
     debug = data.get("debug_info", [])
