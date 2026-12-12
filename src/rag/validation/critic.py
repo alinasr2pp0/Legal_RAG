@@ -11,7 +11,6 @@ Checks
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from agents.retriever import Evidence
@@ -29,7 +28,6 @@ _REFUSAL_MARKERS = (
     "لا تتضمن",
 )
 _REFUSAL_MAX_CHARS = 400
-_NUMBER_IN_TEXT = re.compile(r"(?:المادة|مادة|المواد)\s*(\d{1,4})")
 
 
 @dataclass
@@ -95,9 +93,11 @@ class CriticAgent:
         issues: list[str] = []
 
         # Build the set of article numbers that are allowed based on retrieved evidence.
+        # Only chunks actually retrieved count: a number merely *mentioned inside*
+        # another article's text (a cross-reference) is not itself evidence.
         allowed = {
             int(n) for c in evidence.chunks if (n := c.chunk.metadata.get("number"))
-        } | {int(n) for n in _NUMBER_IN_TEXT.findall(evidence_text)}
+        }
         cited = cited_articles(answer)
 
         # 1️⃣ Phantom citations (citing articles that were not retrieved).

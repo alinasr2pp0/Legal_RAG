@@ -19,8 +19,25 @@ def test_violations_flag_hosted_llm():
 def test_no_violations_for_local_stack():
     cfg = Settings(local_only=True,
                    llm_base_url="http://localhost:11434/v1",
-                   web_search_enabled=False, reranker_enabled=False)
+                   web_search_enabled=False, reranker_enabled=False,
+                   hf_offline=True)
     assert local_only_violations(cfg) == []
+
+
+def test_hf_offline_is_enforced_in_local_only_mode():
+    cfg = Settings(local_only=True,
+                   llm_base_url="http://localhost:11434/v1",
+                   web_search_enabled=False, reranker_enabled=False,
+                   hf_offline=False)
+    assert any("HF_OFFLINE" in p for p in local_only_violations(cfg))
+
+
+def test_langfuse_keys_violate_local_only_mode():
+    cfg = Settings(local_only=True,
+                   llm_base_url="http://localhost:11434/v1",
+                   web_search_enabled=False, reranker_enabled=False,
+                   hf_offline=True, langfuse_public_key="pk")
+    assert any("Langfuse" in p for p in local_only_violations(cfg))
 
 
 def test_langfuse_is_disabled_in_local_only_mode(monkeypatch):

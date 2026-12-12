@@ -85,9 +85,14 @@ mypy_path = "src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "src/tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+# "importlib" avoids module-name collisions between tests/ and src/tests/
+# (both have an __init__.py, but src/tests does not, so "prepend" breaks).
+addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
 source = ["src"]
+# Regression tests live under src/tests; they are test code, not shipped code.
+omit = ["src/tests/*"]

@@ -24,6 +24,14 @@ def test_ask_validates_length():
     assert c.post("/ask", json={"question": "x" * 5000}).status_code == 422
 
 
+def test_ask_get_validates_length():
+    c = TestClient(api.app)
+    assert c.get("/ask", params={"question": ""}).status_code == 422
+    assert c.get("/ask", params={"question": "x" * 5000}).status_code == 422
+    assert c.get("/ask/stream", params={"question": ""}).status_code == 422
+    assert c.get("/ask", params={"question": "ok", "case_id": "x" * 33}).status_code == 422
+
+
 def test_build_reranker_disabled_and_fallback(monkeypatch):
     monkeypatch.setattr(settings, "reranker_enabled", False)
     assert isinstance(factory.build_reranker(), PassThroughReranker)

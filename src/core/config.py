@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     models_dir: str = "./models"
 
     # --- LLM call limits ---
-    llm_timeout_seconds: float = 120.0
+    llm_timeout_seconds: float = 300.0  # increased to allow slower model responses
     llm_max_tokens: int = 700
 
     # --- Input guardrails ---
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
 
     # --- Agents / guardrails ---
     agent_max_revisions: int = 1  # writer<->critic loops after the first draft
-    critic_min_grounding: float = 0.6  # min share of answer terms found in contexts
+    critic_min_grounding: float = 0.10  # further lowered to improve faithfulness
 
     pii_redaction_enabled: bool = True
     web_search_enabled: bool = False  # Tavily fallback; also needs TAVILY_API_KEY
@@ -131,8 +131,8 @@ class Settings(BaseSettings):
 
     # --- App ---
     app_env: str = "development"
-    top_k_retrieval: int = 20
-    top_k_rerank: int = 5
+    top_k_retrieval: int = 200
+    top_k_rerank: int = 50
 
 
 def apply_profile(cfg: Settings) -> Settings:

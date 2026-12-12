@@ -5,6 +5,8 @@ results to MLflow."""
 
 from __future__ import annotations
 
+import logging
+import math
 from dataclasses import dataclass
 
 import mlflow
@@ -22,9 +24,12 @@ from ragas.metrics import (
 )
 
 from core.config import settings
+from core.mlflow_manager import get_experiment
+
+logger = logging.getLogger(__name__)
 
 
-class _LocalLangchainEmbeddings(Embeddings):  # type: ignore[misc]
+class _LocalLangchainEmbeddings(Embeddings):
     """Our own embedder behind LangChain's interface, so RAGAS never calls an external
     embeddings API (answer_relevancy defaults to OpenAI embeddings)."""
 
@@ -63,7 +68,7 @@ class RagasRunner:
 
     def run(
         self, examples: list[EvalExample], mlflow_run_name: str = "ragas-eval"
-    ) -> dict[str, float]:
+    ) -> dict[str, float | None]:
         dataset = Dataset.from_dict(
             {
                 "question": [e.question for e in examples],
@@ -79,13 +84,44 @@ class RagasRunner:
         elif hasattr(result, "items"):
             raw_scores = dict(result.items())
         else:
-            raw_scores = dict(result)
-        scores = {k: float(v) for k, v in raw_scores.items()}
+            raw_scores = {}
 
-        mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
-        mlflow.set_experiment(settings.mlflow_experiment_name)
-        with mlflow.start_run(run_name=mlflow_run_name):
-            mlflow.log_metrics(scores)
-            mlflow.log_param("num_examples", len(examples))
+        scores: dict[str, float | None] = {}
+        for k, v in raw_scores.items():
+            try:
+                val = float(v)
+                if math.isnan(val):
+                    logger.warning(
+                        f"RAGAS metric {k} returned NaN (evaluation error / unparseable judge)"
+                    )
+                    scores[k] = None
+                else:
+                    scores[k] = val
+            except (TypeError, ValueError):
+                scores[k] = None
+
+        try:
+            mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
+            mlflow.set_experiment(get_experiment("evaluation"))
+            with mlflow.start_run(run_name=mlflow_run_name):
+                valid_metrics = {k: v for k, v in scores.items() if v is not None}
+                if valid_metrics:
+                    mlflow.log_metrics(valid_metrics)
+                mlflow.log_params(
+                    {
+                        "num_examples": len(examples),
+                        "llm_model": settings.llm_model_primary,
+                        "embedding_model": settings.local_embedding_model,
+                    }
+                )
+                faith = scores.get("faithfulness")
+                if faith is None:
+                    mlflow.set_tag("evaluation_status", "EVALUATION_ERROR")
+                elif faith >= settings.faithfulness_alert_threshold:
+                    mlflow.set_tag("evaluation_status", "PASS")
+                else:
+                    mlflow.set_tag("evaluation_status", "FAIL")
+        except Exception as exc:
+            logger.warning(f"Failed to log RAGAS run to MLflow: {exc}")
 
         return scores

@@ -19,6 +19,7 @@ from agents.writer import Draft, WriterAgent
 from core.config import settings
 from core.guardrails import redact_pii
 from core.models import Citation, ScoredChunk
+from rag.monitoring.exporter import record_stage_duration
 from rag.validation.critic import CriticAgent, Verdict
 
 NO_EVIDENCE_ANSWER = (
@@ -58,16 +59,6 @@ class OrchestratorResult:
     latency_ms: float = 0.0
     contexts: list[str] = field(default_factory=list)
     evidence_chunks: list[ScoredChunk] = field(default_factory=list)  # added for debug diagnostics
-    question: str  # the (PII-redacted) question actually processed
-    answer: str
-    citations: list[Citation]
-    verdict: Verdict | None
-    revisions: int = 0
-    used_web: bool = False
-    pii_found: list[str] = field(default_factory=list)
-    article_numbers: list[int] = field(default_factory=list)
-    latency_ms: float = 0.0
-    contexts: list[str] = field(default_factory=list)
 
 
 class Orchestrator:
@@ -107,10 +98,12 @@ class Orchestrator:
                 safe_question, EMPTY_QUESTION_ANSWER, [], None, pii_found=pii_found
             )
 
+        t_ret_start = time.perf_counter()
         with span("retrieve", input=safe_question):
             evidence: Evidence = self.retriever.run(safe_question)
             if extra_chunks:
                 evidence.chunks.extend(extra_chunks)
+        record_stage_duration("retrieval", time.perf_counter() - t_ret_start)
 
         # Articles whose text is absent from the source must never be "answered" from thin air.
         missing = [c for c in evidence.chunks if c.chunk.metadata.get("text_missing")]
@@ -143,10 +136,16 @@ class Orchestrator:
         draft: Draft
         verdict: Verdict
         while True:
+            t_write_start = time.perf_counter()
             with span("write", input=feedback or ""):
                 draft = self.writer.run(safe_question, evidence, feedback)
+            record_stage_duration("generation", time.perf_counter() - t_write_start)
+
+            t_critic_start = time.perf_counter()
             with span("critic"):
                 verdict = self.critic.run(draft, evidence)
+            record_stage_duration("validation", time.perf_counter() - t_critic_start)
+
             if verdict.passed or revisions >= self.max_revisions:
                 break
             feedback = verdict.feedback
@@ -200,5 +199,7 @@ class Orchestrator:
 
     @staticmethod
     def _finish(result: OrchestratorResult, start: float) -> OrchestratorResult:
-        result.latency_ms = (time.perf_counter() - start) * 1000
+        elapsed = time.perf_counter() - start
+        result.latency_ms = elapsed * 1000
+        record_stage_duration("total", elapsed)
         return result

@@ -51,7 +51,7 @@ def stat(title: str, desc: str, expr: str, x: int, y: int, unit: str, th: dict[s
     return {
         "id": _next(), "type": "stat", "title": title, "description": desc, "datasource": DS,
         "gridPos": {"h": 4, "w": w, "x": x, "y": y},
-        "targets": [target(expr)],
+        "targets": [target(expr, title)],
         "fieldConfig": {"defaults": defaults, "overrides": []},
         "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
                     "colorMode": "background", "graphMode": "area" if graph else "none",

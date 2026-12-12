@@ -55,3 +55,16 @@ def test_second_equivalent_question_is_served_from_cache():
     stats = client.get("/cache/stats").json()["answer"]
     assert stats["hits"] == 1 and stats["misses"] == 1
     assert r1.json()["sources"][0]["citation"] == "Egyptian Civil Code, Article 1"
+
+
+def test_debug_requests_bypass_the_answer_cache():
+    llm = _install_fake_pipeline()
+    client = TestClient(main.app)
+
+    payload = {"question": "ما هي شروط العقد؟", "debug": True}
+    r1 = client.post("/ask", json=payload)
+    r2 = client.post("/ask", json=payload)
+    assert r1.status_code == r2.status_code == 200
+    assert llm.generate.call_count == 2
+    assert r1.json()["debug_info"] and r2.json()["debug_info"]
+    assert client.get("/cache/stats").json()["answer"]["entries"] == 0

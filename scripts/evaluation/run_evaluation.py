@@ -78,7 +78,7 @@ def main() -> None:
     OUT.write_text(json.dumps(scores, ensure_ascii=False, indent=2), encoding="utf-8")
     Path("data/eval/last_run_details.json").write_text(
         json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
-    record_ragas({k: v for k, v in scores.items() if k != "num_questions"})
+    record_ragas({k: v for k, v in scores.items() if k != "num_questions" and v is not None})
     push_metrics()
     print(json.dumps(scores, indent=2))
 

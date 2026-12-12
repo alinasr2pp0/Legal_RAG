@@ -56,6 +56,16 @@ class OpenAICompatLLMClient(BaseLLMClient):
                     max_tokens=settings.llm_max_tokens,
                 )
                 answer_text = response.choices[0].message.content or ""
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    from rag.monitoring.exporter import record_tokens
+
+                    prompt_t = getattr(usage, "prompt_tokens", 0) or 0
+                    comp_t = getattr(usage, "completion_tokens", 0) or 0
+                    if prompt_t:
+                        record_tokens("prompt", int(prompt_t), model=model)
+                    if comp_t:
+                        record_tokens("completion", int(comp_t), model=model)
                 latency_ms = (time.perf_counter() - start) * 1000
                 citations = [
                     Citation(

@@ -47,3 +47,6 @@ models/
 /monitoring/local/.grafana-provisioning/
 /data/grafana/
 /reports/*.db
+
+# developer sandbox scripts / captured responses
+/scratch/

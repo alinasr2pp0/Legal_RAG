@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from core.models import ScoredChunk
+from rag.monitoring.exporter import record_tool_tokens, tool_execution_context
 from rag.query_processing.query_analysis import QueryAnalysis, analyze_query
 from rag.reranking.reranker import BaseReranker
 from rag.retrieval.hybrid import HybridRetriever
@@ -39,17 +40,21 @@ class SearchDocumentsTool:
         self.top_k_rerank = top_k_rerank
 
     def __call__(self, question: str) -> SearchResult:
-        analysis = analyze_query(question)
-        candidates = self.retriever.retrieve_analyzed(analysis, self.top_k_retrieval)
-        reranked = self.reranker.rerank(
-            analysis.normalized or question, candidates, self.top_k_rerank
-        )
-        # The reranker must not demote an article the user asked for by number.
-        pinned = self.retriever.bm25_index.lookup_articles(analysis.article_numbers)
-        final = self.retriever.pin(pinned, reranked, self.top_k_rerank)
-        return SearchResult(
-            analysis=analysis,
-            chunks=final,
-            candidates=len(candidates),
-            pinned_articles=analysis.article_numbers,
-        )
+        with tool_execution_context("search_documents"):
+            analysis = analyze_query(question)
+            candidates = self.retriever.retrieve_analyzed(analysis, self.top_k_retrieval)
+            reranked = self.reranker.rerank(
+                analysis.normalized or question, candidates, self.top_k_rerank
+            )
+            # The reranker must not demote an article the user asked for by number.
+            pinned = self.retriever.bm25_index.lookup_articles(analysis.article_numbers)
+            final = self.retriever.pin(pinned, reranked, self.top_k_rerank)
+            in_tok = max(1, len(question) // 4)
+            out_tok = sum(max(1, len(c.chunk.text) // 4) for c in final)
+            record_tool_tokens("search_documents", input_tokens=in_tok, output_tokens=out_tok)
+            return SearchResult(
+                analysis=analysis,
+                chunks=final,
+                candidates=len(candidates),
+                pinned_articles=analysis.article_numbers,
+            )

@@ -8,14 +8,15 @@ timestamp so that the UI can display a history of interactions.
 
 import time
 from collections import defaultdict
+from typing import Any
 
-from .models import AskResponse
+from pydantic import BaseModel
 
-# Mapping case_id -> list of (timestamp, AskResponse)
-_case_answer_log: defaultdict[str, list[tuple[float, AskResponse]]] = defaultdict(list)
+# Mapping case_id -> list of (timestamp, response)
+_case_answer_log: defaultdict[str, list[tuple[float, BaseModel]]] = defaultdict(list)
 
 
-def log_case_answer(case_id: str, response: AskResponse) -> None:
+def log_case_answer(case_id: str, response: BaseModel) -> None:
     """Add an answer to the per‑case log.
 
     ``case_id`` must be a non‑empty string. The function appends a tuple of
@@ -24,11 +25,11 @@ def log_case_answer(case_id: str, response: AskResponse) -> None:
     _case_answer_log[case_id].append((time.time(), response))
 
 
-def get_case_answers(case_id: str) -> list[dict]:
+def get_case_answers(case_id: str) -> list[dict[str, Any]]:
     """Return the logged answers for *case_id* as a list of dictionaries.
 
     Each dict contains ``timestamp`` (float seconds since epoch) and the
-    fields of :class:`AskResponse` (converted via ``model_dump``). The list is
+    fields of the response (converted via ``model_dump``). The list is
     ordered chronologically (oldest first).
     """
     return [

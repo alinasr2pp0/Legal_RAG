@@ -10,8 +10,8 @@ stages:
       size: 2599703
     - path: scripts/data/parse_pdf.py
       hash: md5
-      md5: 617daae5b8e716b5654ace5beb2ec58b
-      size: 1280
+      md5: 7ee90a88a91bfb2346f3ca9bd5aedf65
+      size: 1335
     - path: src/rag/ingestion/parser.py
       hash: md5
       md5: 666b46971a329b80b97d22ecf713a4a3
@@ -64,8 +64,8 @@ stages:
       size: 1267271
     - path: scripts/data/chunk_articles.py
       hash: md5
-      md5: cf2509513841de989a4f800c834b0f71
-      size: 997
+      md5: 4c5194a03b55fb9e0d3add629fcf4174
+      size: 1011
     - path: src/rag/chunking/chunker.py
       hash: md5
       md5: e3a59882c260f3f8b644da83d448e45f
@@ -77,29 +77,63 @@ stages:
     outs:
     - path: data/processed/chunks.json
       hash: md5
-      md5: b3f5a612bfa6a194a59cde0dd9ce1bf4
-      size: 1057676
+      md5: a0f77d2a5eba02c63c0505916250be70
+      size: 1035825
   embed_index:
     cmd: python scripts/data/build_index.py --input data/processed/chunks.json
     deps:
     - path: data/processed/chunks.json
       hash: md5
-      md5: b3f5a612bfa6a194a59cde0dd9ce1bf4
-      size: 1057676
+      md5: a0f77d2a5eba02c63c0505916250be70
+      size: 1035825
     - path: scripts/data/build_index.py
       hash: md5
-      md5: 0def36652b3d8159367f4c06aaae2ea0
-      size: 3855
+      md5: 4586e7cbdb4aaa2f67f8fe53e8ec598d
+      size: 3462
     - path: src/rag/embedding/embedder.py
       hash: md5
       md5: 1c71228a772c272b93b0a393f8c4a371
       size: 2583
+    - path: src/rag/indexing/manifest.py
+      hash: md5
+      md5: f9db6cc8a74d5a3530955909860ad949
+      size: 2701
     - path: src/rag/indexing/vector_store.py
       hash: md5
       md5: 1a24b3ccb75c6011ad99407f137f605f
       size: 4494
     outs:
+    - path: data/processed/baseline_embeddings.npy
+      hash: md5
+      md5: e893fafd2a1d972c9fdbb1f8a7124801
+      size: 1536128
     - path: data/processed/index_manifest.json
       hash: md5
-      md5: 3ac4e134f92abed924a1a51aa48b0564
-      size: 255
+      md5: 63325ebc212b3c898de7d48f7037ded3
+      size: 249
+    - path: data/qdrant_new
+      hash: md5
+      md5: 1dd49768c1821a021023b7c3cd5ba537.dir
+      size: 5513772
+      nfiles: 3
+  evaluate:
+    cmd: python scripts/evaluation/run_evaluation.py --dataset 
+      data/eval/golden_set.json --base-url http://localhost:8000
+    deps:
+    - path: data/eval/golden_set.json
+      hash: md5
+      md5: 651e8dccc3372a006f76d62f431e1426
+      size: 39679
+    - path: scripts/evaluation/run_evaluation.py
+      hash: md5
+      md5: 508f3afa5011639ffa6b23b064259c65
+      size: 3686
+    - path: src/rag/evaluation/ragas_runner.py
+      hash: md5
+      md5: 2e2143beafb80bbbdd0025381b728637
+      size: 4631
+    outs:
+    - path: data/eval/ragas_scores.json
+      hash: md5
+      md5: 2e51d30c7965d725e99fc3680db6a4c0
+      size: 242

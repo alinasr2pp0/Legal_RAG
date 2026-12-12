@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """Parse the Egyptian Civil Code PDF into a JSON file of structured articles.
 
 Usage:
@@ -17,6 +18,7 @@ if SRC_PATH not in sys.path:
     sys.path.append(SRC_PATH)
 
 from rag.ingestion.parser import CivilCodePdfParser
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Parse a PDF of the Egyptian Civil Code into JSON.")

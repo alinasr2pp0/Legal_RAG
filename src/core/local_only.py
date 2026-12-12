@@ -49,4 +49,11 @@ def local_only_violations(cfg: Settings) -> list[str]:
         problems.append("WEB_SEARCH_ENABLED must be false (Tavily is an external service)")
     if cfg.prometheus_pushgateway_url and not is_local_url(cfg.prometheus_pushgateway_url):
         problems.append("PROMETHEUS_PUSHGATEWAY_URL is not a local address")
+    if not cfg.hf_offline:
+        problems.append(
+            "HF_OFFLINE must be true (no Hugging Face downloads at runtime; "
+            "bake the models into MODELS_DIR first)"
+        )
+    if cfg.langfuse_public_key or cfg.langfuse_secret_key:
+        problems.append("Langfuse tracing must be disabled (hosted Langfuse is external)")
     return problems

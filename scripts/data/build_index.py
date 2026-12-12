@@ -30,18 +30,10 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True)
     ap.add_argument("--recreate", action="store_true", help="drop the Qdrant collection first")
-    ap.add_argument("--include-extra", action="store_true", help="include extra_chunks from rag.extra_texts")
     args = ap.parse_args(argv)
 
     with open(args.input, encoding="utf-8") as f:
         chunks = [Chunk(**item) for item in json.load(f)]
-    # Include any extra Arabic legal texts defined in rag.extra_texts only when requested
-    if args.include_extra:
-        try:
-            from rag.extra_texts import extra_chunks
-            chunks.extend(extra_chunks())
-        except Exception:
-            pass
 
     problems = missing_requirements()
     if problems:

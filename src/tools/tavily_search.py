@@ -27,6 +27,7 @@ import httpx
 from core.config import settings
 from core.models import Chunk, ScoredChunk
 from rag.ingestion.legal_arabic_text import normalize
+from rag.monitoring.exporter import record_tool_tokens, tool_execution_context
 
 TAVILY_URL = "https://api.tavily.com/search"
 
@@ -96,38 +97,42 @@ class TavilySearchTool:
     ) -> list[ScoredChunk]:
         if not self.available or not settings.web_allowed_domains:
             return []
-        try:
-            response = self.client.post(
-                TAVILY_URL,
-                json={
-                    "api_key": self.api_key,
-                    "query": f"القانون المدني المصري {query}",
-                    "max_results": self.max_results * 3,  # over-fetch: guardrails drop many
-                    "search_depth": "basic",
-                    "include_domains": settings.web_allowed_domains,
-                },
-            )
-            response.raise_for_status()
-            results = response.json().get("results", [])
-        except (httpx.HTTPError, ValueError):
-            return []  # web search is best-effort; never break /ask
-
-        chunks: list[ScoredChunk] = []
-        for item in results:
-            if not passes_guardrails(item, requested_articles):
-                continue
-            text = " ".join(str(item["content"]).split())[: settings.web_max_snippet_chars]
-            chunks.append(
-                ScoredChunk(
-                    chunk=Chunk(
-                        chunk_id=f"web_{len(chunks)}",
-                        text=text,
-                        article_ids=["web"],
-                        metadata={"source": "web", "url": str(item.get("url", ""))},
-                    ),
-                    score=float(item.get("score", 0.0)),
+        with tool_execution_context("tavily_search"):
+            try:
+                response = self.client.post(
+                    TAVILY_URL,
+                    json={
+                        "api_key": self.api_key,
+                        "query": f"القانون المدني المصري {query}",
+                        "max_results": self.max_results * 3,  # over-fetch: guardrails drop many
+                        "search_depth": "basic",
+                        "include_domains": settings.web_allowed_domains,
+                    },
                 )
-            )
-            if len(chunks) >= self.max_results:
-                break
-        return chunks
+                response.raise_for_status()
+                results = response.json().get("results", [])
+            except (httpx.HTTPError, ValueError):
+                return []  # web search is best-effort; never break /ask
+
+            chunks: list[ScoredChunk] = []
+            for item in results:
+                if not passes_guardrails(item, requested_articles):
+                    continue
+                text = " ".join(str(item["content"]).split())[: settings.web_max_snippet_chars]
+                chunks.append(
+                    ScoredChunk(
+                        chunk=Chunk(
+                            chunk_id=f"web_{len(chunks)}",
+                            text=text,
+                            article_ids=["web"],
+                            metadata={"source": "web", "url": str(item.get("url", ""))},
+                        ),
+                        score=float(item.get("score", 0.0)),
+                    )
+                )
+                if len(chunks) >= self.max_results:
+                    break
+            in_tok = max(1, len(query) // 4)
+            out_tok = sum(max(1, len(c.chunk.text) // 4) for c in chunks)
+            record_tool_tokens("tavily_search", input_tokens=in_tok, output_tokens=out_tok)
+            return chunks

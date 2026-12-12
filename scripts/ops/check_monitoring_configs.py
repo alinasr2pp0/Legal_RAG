@@ -38,7 +38,7 @@ def exported_metrics() -> set[str]:
 
 
 def metrics_in(expr: str) -> set[str]:
-    return set(re.findall(r"\brag_[a-z_]+\b", expr))
+    return set(re.findall(r"\b(?:rag|agent_tool|http)_[a-z0-9_]+\b", expr))
 
 
 def main() -> int:
@@ -52,24 +52,38 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{f.relative_to(ROOT)}: {exc}")
 
-    dash = json.loads((ROOT / "monitoring/grafana/dashboards/civil_code_rag.json").read_text("utf-8"))
     alerts = yaml.safe_load((ROOT / "monitoring/alerts.yml").read_text("utf-8"))
-    exprs = [t["expr"] for p in dash["panels"] for t in p.get("targets", [])]
-    exprs += [r["expr"] for g in alerts["groups"] for r in g["rules"]]
-
+    exprs = [r["expr"] for g in alerts["groups"] for r in g["rules"]]
     known = exported_metrics()
+
+    dashboards = sorted((ROOT / "monitoring/grafana/dashboards").glob("*.json"))
+    total_panels = 0
+    for dash_path in dashboards:
+        dash = json.loads(dash_path.read_text("utf-8"))
+        panels = dash.get("panels", [])
+        total_panels += len(panels)
+        for p in panels:
+            for t in p.get("targets", []):
+                if "expr" in t:
+                    exprs.append(t["expr"])
+                lf = t.get("legendFormat")
+                if isinstance(lf, dict):
+                    errors.append(f"{dash_path.name}: legendFormat is dict in {p.get('title')!r}")
+
+        seen: dict[tuple[int, int], str] = {}
+        for p in panels:
+            g = p["gridPos"]
+            for x in range(g["x"], g["x"] + g["w"]):
+                for y in range(g["y"], g["y"] + g["h"]):
+                    if (x, y) in seen:
+                        errors.append(
+                            f"{dash_path.name}: panels overlap: {p['title']!r} / {seen[(x, y)]!r}"
+                        )
+                    seen[(x, y)] = p["title"]
+
     for e in exprs:
         for name in metrics_in(e) - known:
             errors.append(f"metric {name!r} is not exported (expr: {e[:70]}...)")
-
-    seen: dict[tuple[int, int], str] = {}
-    for p in dash["panels"]:
-        g = p["gridPos"]
-        for x in range(g["x"], g["x"] + g["w"]):
-            for y in range(g["y"], g["y"] + g["h"]):
-                if (x, y) in seen:
-                    errors.append(f"panels overlap: {p['title']!r} / {seen[(x, y)]!r}")
-                seen[(x, y)] = p["title"]
 
     try:
         import promql_parser
@@ -84,8 +98,8 @@ def main() -> int:
 
     for err in errors:
         print("ERROR:", err)
-    print(f"checked {len(exprs)} expressions, {len(dash['panels'])} panels: "
-          f"{'FAILED' if errors else 'ok'}")
+    print(f"checked {len(exprs)} expressions, {total_panels} panels across {len(dashboards)} "
+          f"dashboards: {'FAILED' if errors else 'ok'}")
     return 1 if errors else 0
 
 

@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-try:
-    from enum import StrEnum
-except ImportError:
-    from enum import Enum
-
-    class StrEnum(str, Enum):  # noqa: UP042
-        """Fallback StrEnum for Python <3.11"""
-        pass
+from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -105,14 +99,12 @@ class AskResponse(BaseModel):
     citations: list[Citation] = Field(default_factory=list, description="List of citations used in the answer")
     contexts: list[str] = Field(default_factory=list, description="Relevant context excerpts")
     latency_ms: float | None = Field(None, description="Optional latency in milliseconds")
-    debug_info: list[dict] | None = Field(None, description="Optional retrieval diagnostics when debug flag is true")
+    debug_info: list[dict[str, Any]] | None = Field(
+        None, description="Optional retrieval diagnostics when debug flag is true"
+    )
+
 
 class RagAnswer(BaseModel):
-    question: str
-    answer: str
-    citations: list[Citation]
-    contexts: list[str]
-    latency_ms: float | None = None
     question: str
     answer: str
     citations: list[Citation]

@@ -41,8 +41,13 @@ stages:
       - data/processed/chunks.json
       - src/rag/embedding/embedder.py
       - src/rag/indexing/vector_store.py
+      - src/rag/indexing/manifest.py
     outs:
       - data/processed/index_manifest.json
+      - data/processed/baseline_embeddings.npy
+      # The vector store itself is an output: without it a "fresh" repro could
+      # leave stale vectors next to new chunks. QDRANT_PATH in .env points here.
+      - data/qdrant_new
 
   evaluate:
     cmd: python scripts/evaluation/run_evaluation.py --dataset data/eval/golden_set.json --base-url http://localhost:8000

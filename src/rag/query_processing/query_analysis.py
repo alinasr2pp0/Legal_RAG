@@ -54,6 +54,39 @@ def _valid(n: int) -> bool:
     return 1 <= n <= MAX_ARTICLE_NUMBER
 
 
+_STATUTORY_SYNONYMS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        ("سرق", "سرقت", "سارق", "سرقة", "مسروقة", "مسروق"),
+        ("مسروق", "ضائع", "يسترد", "استرداد", "منقول", "حيازة"),
+    ),
+    (("استرجاع", "استرداد", "يسترجع", "استرد"), ("يسترد", "استرداد", "رد")),
+    (("سيارة", "سيارتها", "سيارته", "سيارات"), ("منقول", "شيء")),
+    (("مرض الموت", "مرض موت"), ("مرض", "الموت", "تركة", "وصية")),
+    (("إذعان", "اذعان", "غير قابل للتفاوض", "لا يقبل التفاوض"), ("اذعان", "شروط", "مقررة")),
+    (("انهيار", "انهار"), ("تهدم", "عيب", "ضمان", "عشر")),
+    (("مقاول", "مهندس"), ("مقاول", "مهندس", "معماري", "ضمان")),
+    (("غرامة", "تأخر في الأجرة"), ("شرط", "جزائي", "اجرة", "فوائد")),
+    (("فوائد على الفوائد", "فوائد مركبة"), ("متجمد", "الفوائد", "فوائد")),
+    (("وكالة", "شفهية", "شفاهة"), ("وكالة", "شكل", "العقد")),
+    (("كفالة", "كفل"), ("كفالة", "كتابة", "اثبات")),
+    (("حوالة", "أحال"), ("حوالة", "محال", "مدين")),
+    (("مقاصة",), ("مقاصة", "دينين")),
+)
+
+
+def expand_statutory_tokens(tokens: list[str], raw_text: str) -> list[str]:
+    """Add statutory concept terms when material legal keywords are present."""
+    expanded = list(tokens)
+    for triggers, additions in _STATUTORY_SYNONYMS:
+        if any(tr in raw_text for tr in triggers):
+            for add in additions:
+                for t in lat.tokenize_for_bm25(add):
+                    folded = fold_lam_alef(t)
+                    if folded not in expanded:
+                        expanded.append(folded)
+    return expanded
+
+
 def analyze_query(question: str) -> QueryAnalysis:
     profile = lat.legal_query_profile(question)
     normalized = str(profile["normalized_query"])
@@ -75,12 +108,15 @@ def analyze_query(question: str) -> QueryAnalysis:
 
     ordered = list(dict.fromkeys(n for n in numbers if _valid(n)))
 
+    raw_bm25 = bm25_tokens(question)
+    tokens = expand_statutory_tokens(raw_bm25, question)
+
     return QueryAnalysis(
         original=question,
         normalized=normalized,
         language=str(profile["language"]),
         egyptian_dialect=bool(profile["egyptian_markers"]),
-        bm25_tokens=bm25_tokens(question),
+        bm25_tokens=tokens,
         embedding_text=lat.prepare_for_embedding(question),
         article_numbers=ordered,
     )

@@ -9,7 +9,7 @@ scrape_configs:
   - job_name: civil-code-rag
     metrics_path: /metrics
     static_configs:
-      - targets: ["127.0.0.1:8000"]
+      - targets: ["api:8000"]
   - job_name: pushgateway          # scripts/evaluation/monitor_drift.py and run_evaluation.py push here
     honor_labels: true
     static_configs:

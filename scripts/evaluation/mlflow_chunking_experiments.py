@@ -25,6 +25,7 @@ from pathlib import Path
 import mlflow
 
 from core.config import settings
+from core.mlflow_manager import get_experiment
 from core.models import Article
 from rag.chunking.chunker import ArticleAwareChunker
 
@@ -61,7 +62,7 @@ def main() -> None:
     evaluate = _offline_eval()
 
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
-    mlflow.set_experiment(settings.mlflow_experiment_name)
+    mlflow.set_experiment(get_experiment("chunking"))
 
     print(f"{'strategy':<20} {'num_chunks':>10} {'avg_len':>8} {'max_len':>8} {'split_articles':>15}"
           f" {'bm25_hit@5':>11}")

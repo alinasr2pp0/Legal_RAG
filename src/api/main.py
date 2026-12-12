@@ -18,7 +18,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -42,15 +42,20 @@ from core.logging_config import request_id_var
 from core.models import Chunk, ScoredChunk
 from core.query_log import log_query
 from rag.monitoring.exporter import (
+    decrement_in_progress,
+    increment_in_progress,
     record_answer,
     record_cache,
     record_drift,
+    record_faithfulness,
+    record_http_request,
     record_query,
     record_ragas,
     registry,
 )
 from rag.monitoring.stats import stats
 from rag.monitoring.tracing import trace_ask_request
+from rag.validation.citation_validator import CitationValidator
 
 from .cases import router as cases_router
 
@@ -75,7 +80,9 @@ from fastapi import Request
 
 
 @app.middleware("http")
-async def request_id_middleware(request: Request, call_next):
+async def request_id_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Propagate X-Request-ID header, expose it to logging, and log the request line.
 
     The test suite expects a log entry from the ``api`` logger containing the HTTP
@@ -98,12 +105,42 @@ async def request_id_middleware(request: Request, call_next):
     finally:
         request_id_var.reset(token)
 
+
+_PATH_NUMBER_RE = re.compile(r"/\d+")
+
+
+def _normalize_path(path: str) -> str:
+    """Replace numeric segments with :number to avoid high-cardinality labels."""
+    return _PATH_NUMBER_RE.sub("/:number", path)
+
+
+@app.middleware("http")
+async def http_metrics_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Record Prometheus HTTP metrics for every request."""
+    increment_in_progress()
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+        duration = time.perf_counter() - start
+        endpoint = _normalize_path(request.url.path)
+        record_http_request(request.method, endpoint, response.status_code, duration)
+        return response
+    except Exception:
+        duration = time.perf_counter() - start
+        endpoint = _normalize_path(request.url.path)
+        record_http_request(request.method, endpoint, 500, duration)
+        raise
+    finally:
+        decrement_in_progress()
+
 # project-root /Frontend (src/api/main.py -> parents[2]); FRONTEND_DIR overrides it
 _FRONTEND = Path(os.getenv("FRONTEND_DIR") or Path(__file__).resolve().parents[2] / "Frontend")
 
 app.include_router(cases_router)
 
-_pipeline: dict[str, object] = {}
+_pipeline: dict[str, Any] = {}
 _pipeline_lock = threading.Lock()
 
 # Caches: query embeddings (skips re-embedding) and final answers (skips
@@ -148,7 +185,8 @@ class AskResponse(BaseModel):
     critic: CriticInfo | None = None
     pii_redacted: list[str] = []
     used_web_search: bool = False
-    debug_info: list[dict] = []  # added for regression diagnostics
+    response_state: str = "ANSWER_SUPPORTED"
+    debug_info: list[dict[str, Any]] = []  # added for regression diagnostics
 
 _ASK_BODY_EXAMPLES = {
     "general_question": {
@@ -161,7 +199,6 @@ _ASK_BODY_EXAMPLES = {
 
 def _load_chunks() -> list[Chunk]:
     import json
-    import logging
     from pathlib import Path
 
     chunks_path = Path(settings.chunks_path)
@@ -172,12 +209,6 @@ def _load_chunks() -> list[Chunk]:
         )
     with open(chunks_path, encoding="utf-8") as f:
         chunks = [Chunk(**item) for item in json.load(f)]
-    # Load additional Arabic legal texts defined in rag.extra_texts
-    try:
-        from rag.extra_texts import extra_chunks
-        chunks.extend(extra_chunks())
-    except Exception as e:
-        logging.getLogger("api").warning(f"Failed to load extra Arabic legal text: {e}")
     return chunks
 
 
@@ -319,6 +350,21 @@ def _bm25() -> BM25Index:
     from rag.retrieval.sparse import BM25Index
 
     return BM25Index(_load_chunks())
+
+
+@lru_cache(maxsize=1)
+def _citation_validator() -> CitationValidator:
+    """Validator backed by the whole served corpus, not only retrieved chunks.
+
+    Without a corpus ``corpus_exists`` always reported ``True``, so phantom
+    article numbers could never be detected. The corpus is loaded once.
+    """
+    validator = CitationValidator()
+    try:
+        validator.load_corpus(_load_chunks())
+    except RuntimeError:
+        pass
+    return validator
 
 
 @app.get("/search", response_model=list[SearchHit])
@@ -525,8 +571,9 @@ def _answer(question: str, case_id: str | None = None, debug: bool = False) -> A
         except CaseError as exc:
             raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     # Case answers depend on private documents: never served from / stored in the shared cache
+    # Debug answers embed per-request diagnostics, so they bypass the cache entirely.
     cache_key = normalize_key(question)
-    if settings.cache_enabled and not case_id:
+    if settings.cache_enabled and not case_id and not debug:
         cached = _answer_cache.get(cache_key)
         record_cache("answer", cached is not None)
         if cached is not None:
@@ -585,6 +632,16 @@ def _answer(question: str, case_id: str | None = None, debug: bool = False) -> A
         used_web=result.used_web,
         explicit_article=bool(result.article_numbers),
     )
+    if verdict and verdict.grounding is not None:
+        record_faithfulness(verdict.grounding)
+
+    val_report = _citation_validator().validate_answer(
+        question=question,
+        answer=result.answer,
+        evidence_chunks=result.evidence_chunks,
+        critic_passed=verdict.passed if verdict else True,
+        is_refusal=bool(verdict and verdict.refusal),
+    )
 
     response = AskResponse(
         answer=result.answer,
@@ -603,6 +660,7 @@ def _answer(question: str, case_id: str | None = None, debug: bool = False) -> A
         else None,
         pii_redacted=sorted(set(result.pii_found)),
         used_web_search=result.used_web,
+        response_state=val_report.state.value,
         case_sources=[
             CaseSourceRef(
                 doc=str(c.chunk.metadata.get("doc")), page=int(c.chunk.metadata.get("page") or 0),
@@ -636,120 +694,9 @@ def _answer(question: str, case_id: str | None = None, debug: bool = False) -> A
     if case_id:
         from core.case_log import log_case_answer
         log_case_answer(case_id, response)
-    # never cache PII questions, private-case answers or answers the critic did not verify
+    # never cache PII questions, private-case answers, debug replies or unverified answers
     if (
-        settings.cache_enabled and not result.pii_found and not case_id
-        and (verdict is None or verdict.passed)
-    ):
-        _answer_cache.set(cache_key, response)
-    return response
-    """Handbook-spec endpoint: {"question": "..."} -> {"answer": "...",
-    "sources": [{"article_number": N, "citation": "..."}]} (+ critic info)."""
-    start = time.perf_counter()
-    if settings.injection_guard_enabled and detect_injection(question):
-        record_query((time.perf_counter() - start) * 1000)
-        return AskResponse(answer=INJECTION_REFUSAL, sources=[])
-    extra: list[ScoredChunk] = []
-    if case_id:
-        if not settings.case_upload_enabled:
-            raise HTTPException(status_code=404, detail="ميزة مستندات القضية معطّلة")
-        try:
-            extra = case_store.search(case_id, question)
-        except CaseError as exc:
-            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    # Case answers depend on private documents: never served from / stored in the shared cache
-    cache_key = normalize_key(question)
-    if settings.cache_enabled and not case_id:
-        cached = _answer_cache.get(cache_key)
-        record_cache("answer", cached is not None)
-        if cached is not None:
-            latency = (time.perf_counter() - start) * 1000
-            record_query(latency)
-            stats.record(
-                latency_ms=latency, passed=cached.critic.passed if cached.critic else None,
-                grounding=cached.critic.grounding if cached.critic else None,
-                cache_hit=True, articles=[x.article_number for x in cached.sources],
-            )
-            return cached
-
-    try:
-        pipeline = _get_pipeline()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    orchestrator: Orchestrator = pipeline["orchestrator"]  # type: ignore[assignment]
-
-    # Traces may leave the machine (Langfuse is exempt from LOCAL_ONLY): send only the
-    # PII-redacted question, and never trace answers built from private case documents.
-    traced_q = redact_pii(question).text if settings.pii_redaction_enabled else question
-    with trace_ask_request(traced_q, enabled=not case_id) as (spans, _correlation_id):
-        try:
-            result = orchestrator.run(question, spans=spans, extra_chunks=extra or None)
-        except RuntimeError as exc:  # e.g. every LLM in the fallback chain failed
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        spans.log_generation(
-            model=settings.llm_model_primary,
-            prompt=result.question,  # PII-redacted
-            completion=result.answer,
-        )
-
-    verdict = result.verdict
-    if not case_id:  # case questions may contain private facts: keep them out of the query log
-        log_query(result.question, verdict.passed if verdict else None)
-    latency = (time.perf_counter() - start) * 1000
-    record_query(latency)
-    stats.record(
-        latency_ms=latency,
-        passed=verdict.passed if verdict else None,
-        refusal=bool(verdict and verdict.refusal),
-        grounding=verdict.grounding if verdict else None,
-        revisions=result.revisions,
-        used_web=result.used_web,
-        pii=bool(result.pii_found),
-        explicit_article=bool(result.article_numbers),
-        articles=[c.article_number for c in result.citations],
-    )
-    record_answer(
-        verdict_passed=verdict.passed if verdict else None,
-        refusal=bool(verdict and verdict.refusal),
-        grounding=verdict.grounding if verdict else None,
-        revisions=result.revisions,
-        pii_kinds=result.pii_found,
-        used_web=result.used_web,
-        explicit_article=bool(result.article_numbers),
-    )
-
-    response = AskResponse(
-        answer=result.answer,
-        sources=[
-            SourceRef(article_number=c.article_number, citation=c.citation)
-            for c in result.citations
-        ],
-        critic=CriticInfo(
-            passed=verdict.passed,
-            grounding=round(verdict.grounding, 3),
-            issues=verdict.issues,
-            revisions=result.revisions,
-            refusal=verdict.refusal,
-        )
-        if verdict
-        else None,
-        pii_redacted=sorted(set(result.pii_found)),
-        used_web_search=result.used_web,
-        case_sources=[
-            CaseSourceRef(
-                doc=str(c.chunk.metadata.get("doc")), page=int(c.chunk.metadata.get("page") or 0),
-                snippet=c.chunk.text[:220],
-            )
-            for c in extra
-        ],
-    )
-    # Log the answer for the case (if any) so the UI can show a history.
-    if case_id:
-        from core.case_log import log_case_answer
-        log_case_answer(case_id, response)
-    # never cache PII questions, private-case answers or answers the critic did not verify
-    if (
-        settings.cache_enabled and not result.pii_found and not case_id
+        settings.cache_enabled and not result.pii_found and not case_id and not debug
         and (verdict is None or verdict.passed)
     ):
         _answer_cache.set(cache_key, response)
@@ -758,20 +705,26 @@ def _answer(question: str, case_id: str | None = None, debug: bool = False) -> A
 
 @app.post("/ask", response_model=AskResponse)
 def ask(
-    request: AskRequest = Body(openapi_examples=_ASK_BODY_EXAMPLES),  # noqa: B008
+    request: AskRequest = Body(openapi_examples=_ASK_BODY_EXAMPLES),  # type: ignore[arg-type]  # noqa: B008
 ) -> AskResponse:
     """Handle POST /ask. Forward debug flag to internal _answer."""
     return _answer(request.question, request.case_id, debug=request.debug)
-    return _answer(request.question, request.case_id)
 
 # Compatibility GET endpoints for UI that historically used GET
 @app.get("/ask", response_model=AskResponse)
-def ask_get(question: str, case_id: str | None = None) -> AskResponse:
+def ask_get(
+    question: str = Query(min_length=1, max_length=settings.max_question_chars),
+    case_id: str | None = Query(default=None, max_length=32),
+    debug: bool = False,
+) -> AskResponse:
     """Legacy GET wrapper for the Ask endpoint."""
-    return _answer(question, case_id)
+    return _answer(question, case_id, debug=debug)
 
 @app.get("/ask/stream", response_model=None)
-def ask_stream_get(question: str, case_id: str | None = None) -> StreamingResponse:
+def ask_stream_get(
+    question: str = Query(min_length=1, max_length=settings.max_question_chars),
+    case_id: str | None = Query(default=None, max_length=32),
+) -> StreamingResponse:
     """Legacy GET wrapper for the streaming Ask endpoint."""
     return ask_stream(AskRequest(question=question, case_id=case_id))
 
@@ -788,7 +741,7 @@ def _token_chunks(text: str) -> Iterator[str]:
 
 @app.post("/ask/stream")
 def ask_stream(
-    request: AskRequest = Body(openapi_examples=_ASK_BODY_EXAMPLES),  # noqa: B008
+    request: AskRequest = Body(openapi_examples=_ASK_BODY_EXAMPLES),  # type: ignore[arg-type]  # noqa: B008
 ) -> StreamingResponse:
     """Same full RAG pipeline as /ask (retrieve -> write -> critic loop, citations,
     PII redaction), delivered as a stream: ``status`` events while it works, the
@@ -801,7 +754,7 @@ def ask_stream(
     def events() -> Iterator[str]:
         yield _sse("status", "searching")
         try:
-            response = _answer(request.question, request.case_id)
+            response = _answer(request.question, request.case_id, debug=request.debug)
         except HTTPException as exc:
             yield _sse("error", json.dumps({"status": exc.status_code, "detail": str(exc.detail)}))
             return
