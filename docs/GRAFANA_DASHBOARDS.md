@@ -10,13 +10,31 @@ The monitoring suite for the Egyptian Civil Code RAG & AI Agent Platform consist
 
 | Dashboard File | Title | UID | Primary Target Audience |
 |---|---|---|---|
-| `civil_code_rag.json` | Civil Code RAG - System Overview | `civil-code-overview` | Operations & Platform Engineers |
-| `rag_quality.json` | RAG Quality & Evaluation Dashboard | `rag-quality-eval` | AI Engineers & Legal ML Researchers |
-| `retrieval_performance.json` | Retrieval & Semantic Search Performance | `retrieval-perf` | Search & Vector Database Engineers |
-| `tool_performance.json` | Agent Tool Performance & Reliability | `tool-performance` | Agent Architects & Core Engineers |
-| `mlflow_experiments.json` | MLflow Experiment Tracking Status | `mlflow-experiments` | MLOps & Experimentation Specialists |
-| `cost_efficiency.json` | Token Efficiency & Cost Economics | `cost-efficiency` | Engineering Leadership & FinOps |
-| `infrastructure.json` | Infrastructure & Service Health | `infra-health` | DevOps & Site Reliability Engineers |
+| `civil_code_rag.json` | Egyptian Civil Code RAG — Monitoring | `civil-code-rag` | Operations & Platform Engineers |
+| `rag_quality.json` | RAG Quality & Evaluation | `rag-quality-eval` | AI Engineers & Legal ML Researchers |
+| `retrieval_performance.json` | Retrieval Performance | `rag-retrieval-perf` | Search & Vector Database Engineers |
+| `tool_performance.json` | Agent & Tool Performance | `agent-tool-performance` | Agent Architects & Core Engineers |
+| `mlflow_experiments.json` | MLflow Experiment Monitoring | `mlflow-experiments` | MLOps & Experimentation Specialists |
+| `cost_efficiency.json` | Cost and Efficiency | `cost-efficiency` | Engineering Leadership & FinOps |
+| `infrastructure.json` | Infrastructure | `infrastructure-overview` | DevOps & Site Reliability Engineers |
+
+### Direct URLs (local stack)
+
+With Grafana on `http://127.0.0.1:3000` and Prometheus provisioned as the default
+datasource, every page is reachable directly:
+
+| Dashboard | URL |
+|---|---|
+| System overview | http://127.0.0.1:3000/d/civil-code-rag |
+| RAG quality & evaluation | http://127.0.0.1:3000/d/rag-quality-eval |
+| Retrieval performance | http://127.0.0.1:3000/d/rag-retrieval-perf |
+| Agent & tool performance | http://127.0.0.1:3000/d/agent-tool-performance |
+| MLflow experiments | http://127.0.0.1:3000/d/mlflow-experiments |
+| Cost & efficiency | http://127.0.0.1:3000/d/cost-efficiency |
+| Infrastructure | http://127.0.0.1:3000/d/infrastructure-overview |
+
+The full list is also available in Grafana under **Dashboards** (URL
+http://127.0.0.1:3000/dashboards).
 
 ---
 
@@ -106,14 +124,10 @@ Dashboards are configured for automated provisioning via Grafana's standard conf
 # monitoring/grafana/provisioning/dashboards/dashboards.yml
 apiVersion: 1
 providers:
-  - name: 'default'
-    orgId: 1
-    folder: 'Civil Code RAG'
+  - name: civil-code-rag
+    folder: ""
     type: file
-    disableDeletion: false
-    updateIntervalSeconds: 10
-    allowUiUpdates: true
     options:
-      path: /etc/grafana/provisioning/dashboards
+      path: /var/lib/grafana/dashboards
 ```
 Any JSON saved in `monitoring/grafana/dashboards/` is automatically detected and refreshed within 10 seconds without restarting Grafana.
