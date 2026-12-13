@@ -131,3 +131,16 @@ providers:
       path: /var/lib/grafana/dashboards
 ```
 Any JSON saved in `monitoring/grafana/dashboards/` is automatically detected and refreshed within 10 seconds without restarting Grafana.
+
+### Home dashboard
+
+Grafana is configured to land on the system overview after login, either via
+`GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/civil_code_rag.json`
+(in `docker-compose.yml`) or through **Administration → General → Default preferences →
+Home Dashboard**. With the API, set it once with:
+
+```bash
+curl -u admin:admin -X PUT http://127.0.0.1:3000/api/org/preferences \
+  -H 'Content-Type: application/json' \
+  -d '{"homeDashboardUID":"civil-code-rag"}'
+```

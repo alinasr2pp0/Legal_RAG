@@ -10,5 +10,8 @@
 4. Start Grafana: `bin\grafana-server.exe` -> http://localhost:3000 (admin / admin, change it).
 5. Connections -> Data sources -> Add -> Prometheus, URL `http://localhost:9090`, Save & test.
 6. Dashboards -> New -> Import -> upload `monitoring/grafana/dashboards/civil_code_rag.json`, pick that data source.
+   To make it the landing page, set
+   `GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=<project>\monitoring\grafana\dashboards\civil_code_rag.json`
+   before starting `grafana-server.exe`, or pick it under **Administration -> General -> Default preferences**.
 
 The Pushgateway (drift / RAGAS pushes) is optional; without it those scripts only print their result.
